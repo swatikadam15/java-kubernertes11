@@ -1,0 +1,41 @@
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: test-app
+# spec:
+#   replicas: 3
+#   selector:
+#     matchLabels:
+#       app: test-app
+#   template:
+#     metadata:
+#       labels:
+#         app: test-app
+#     spec:
+#       containers:
+#       - name: test-app
+#         image: <your-acr-name>.azurecr.io/test-app-self-ado
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-app
+  labels:
+    app: my-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: my-app
+  template:
+    metadata:
+      labels:
+        app: my-app
+    spec:
+      containers:
+        - name: my-app
+          image: image: javaemo.azurecr.io/my-app:IMAGE_TAG   # replaced in CD pipeline
+          ports:
+            - containerPort: 80
+      imagePullSecrets:
+        - name: acr-secret         # ACR Pull secret created once

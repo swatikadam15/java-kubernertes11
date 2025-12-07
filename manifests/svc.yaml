@@ -1,0 +1,27 @@
+# apiVersion: v1
+# kind: Service
+# metadata:
+#   name: test-app-service
+# spec:
+#   selector:
+#     app: test-app
+#   ports:
+#     - protocol: TCP
+#       port: 80
+#       targetPort: 80
+#   type: LoadBalancer
+
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-service
+spec:
+  type: NodePort               # exposes to internet
+  selector:
+    app: my-app
+  ports:
+    - protocol: TCP
+      port: 80                 # service port inside cluster
+      targetPort: 80           # container port
+      nodePort: 30080          # accessible externally on WorkerNodeIP:30080

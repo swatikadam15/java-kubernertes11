@@ -1,0 +1,133 @@
+trigger:
+  - main
+
+pool:
+  name: "Default"
+
+variables:
+  imageName: "my-app"
+
+
+########################################
+#               CI STAGE
+########################################
+stages:
+- stage: Build
+  displayName: "CI - Build & Push Image"
+  jobs:
+    - job: Build
+      displayName: "Build Image Job"
+      steps:
+
+        - checkout: self
+
+       # Login to ACR
+        - task: Docker@2
+          displayName: "Login to ACR"
+          inputs:
+            command: login
+            containerRegistry: "my-acr-connection"
+
+        # Build the Docker image
+        - task: Docker@2
+          displayName: "Build Docker Image"
+          inputs:
+            command: build
+            repository: "$(imageName)"
+            Dockerfile: "**/Dockerfile"
+            tags: |
+              $(Build.BuildId)
+
+        # Push image
+        - task: Docker@2
+          displayName: "Push Docker Image"
+          inputs:
+            command: push
+            repository: "$(imageName)"
+            tags: |
+              $(Build.BuildId)
+
+        # Create tag file properly
+        - bash: |
+            echo "Creating imageTag.txt..."
+            echo "$(Build.BuildId)" > imageTag.txt
+            mkdir -p $(Build.ArtifactStagingDirectory)
+            cp imageTag.txt $(Build.ArtifactStagingDirectory)/
+            echo "Image tag saved:"
+            cat $(Build.ArtifactStagingDirectory)/imageTag.txt
+          displayName: "Generate imageTag.txt"
+
+        # Publish artifact
+        - task: PublishPipelineArtifact@1
+          displayName: "Publish Image Tag Artifact"
+          inputs:
+            targetPath: "$(Build.ArtifactStagingDirectory)"
+            artifact: "imageTag"
+
+
+
+########################################
+#               CD STAGE
+########################################
+- stage: Deploy
+  displayName: "CD - Deploy to kubeadm Cluster"
+  dependsOn: Build
+  condition: succeeded()
+
+  jobs:
+    - job: DeployJob
+      displayName: "Deploy to Kubernetes"
+
+      steps:
+        # Download artifact properly
+        - task: DownloadPipelineArtifact@2
+          displayName: "Download Image Tag"
+          inputs:
+            artifact: "imageTag"
+            path: "$(Pipeline.Workspace)/imageTag"
+
+        # # Download kubeconfig
+        # - task: DownloadSecureFile@1
+        #   name: kubeconfig
+        #   displayName: "Download kubeconfig"
+        #   inputs:
+        #     secureFile: "kubeconfig"
+
+        # # Verify kubeconfig
+        # - bash: |
+        #     export KUBECONFIG=$(kubeconfig.secureFilePath)
+        #     kubectl get nodes
+        #   displayName: "Cluster Connectivity Check"
+
+        # Read tag safely (NO FAILURES)
+        - bash: |
+            echo "Reading image tag..."
+
+            TAG=$(cat $(Pipeline.Workspace)/imageTag/imageTag.txt)
+
+            echo "IMAGE TAG FOUND: $TAG"
+
+            if [ -z "$TAG" ]; then
+              echo "ERROR: Tag file is empty!"
+              exit 1
+            fi
+
+            # Write into a pipeline variable
+            echo "##vso[task.setvariable variable=imageTag]$TAG"
+          displayName: "Extract Image Tag"
+
+        # Replace IMAGE_TAG placeholder in deployment YAML
+        - bash: |
+            echo "Replacing tag in deployment manifest..."
+            sed -i "s|IMAGE_TAG|$(imageTag)|g" k8s/deployment.yaml
+          displayName: "Inject Tag into Kubernetes Manifest"
+
+        # Deploy manifests
+        - bash: |
+    
+
+            kubectl apply -f k8s/deployment.yaml
+            kubectl apply -f k8s/service.yaml
+
+            echo "Deployment completed!"
+          displayName: "Deploy to kubeadm"
